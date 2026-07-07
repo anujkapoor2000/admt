@@ -3,8 +3,10 @@
 **NTT DATA — Guidewire AMS Practice**
 
 Retrieval-augmented generation service for the Guidewire AMS accelerators. Answers questions
-grounded in the team's own internal data — source code repositories, project database, and
-SharePoint documentation — instead of relying on the model's general pretrained knowledge.
+grounded in the team's own internal data — source code repositories, project databases, uploaded
+files, and SharePoint documentation — instead of relying on the model's general pretrained
+knowledge. Ships with a small admin UI for adding new repos/databases/files at runtime, without
+editing code.
 
 ---
 
@@ -48,9 +50,11 @@ SharePoint site/folder ─┘
 | GitHub source loader | GitHub REST API via `@octokit/rest` (no local clone needed) |
 | Postgres source loader | `pg`, direct read from ams-estimator's Neon `opportunities` table |
 | SharePoint source loader | Microsoft Graph REST API (app-only auth) + `mammoth` (docx) / `pdf-parse` (pdf) |
+| File upload handling | `formidable` (multipart) + shared `extractText.js` (text/docx/pdf) |
+| Dynamic source persistence | `rag_sources` table in this service's own Neon project |
 | Embeddings | Voyage AI |
 | Vector store | Neon Postgres + `pgvector` |
-| Serving | Vercel Serverless Function (`api/query.js`) |
+| Serving | Vercel Serverless Functions (`api/*.js`) + a small Vite/React admin UI |
 
 ---
 
@@ -71,6 +75,7 @@ Fill in `.env`:
 | `GITHUB_TOKEN` | Read access to source repos being ingested |
 | `AMS_ESTIMATOR_DATABASE_URL` | ams-estimator's Neon connection string (read-only access to `opportunities` is enough) |
 | `SHAREPOINT_TENANT_ID` / `SHAREPOINT_CLIENT_ID` / `SHAREPOINT_CLIENT_SECRET` | Azure AD app-registration credentials, shared across every SharePoint link |
+| `ADMIN_API_KEY` | Shared secret required by the admin UI and every source-management/upload/ingest-trigger endpoint |
 
 ### SharePoint app registration (one-time)
 
@@ -84,6 +89,45 @@ Fill in `.env`:
 
 No per-site permission grant is needed beyond this — `Sites.Read.All` covers every site the app
 is pointed at via `siteUrl`.
+
+## Admin UI
+
+```bash
+npm run dev      # local dev, frontend only — see note below
+npm run build    # production build (dist/), what Vercel deploys
+```
+
+A small React page for managing sources without touching code: add a GitHub repo, add a
+database + table, upload files, trigger ingestion, and ask a question — all in one place.
+Gated behind the `ADMIN_API_KEY` you set in `.env` (entered once, kept in `sessionStorage`, sent
+as the `x-admin-key` header on every request).
+
+> `vite dev` only serves the frontend — it doesn't run the `/api/*` serverless functions, so the
+> UI's requests will fail locally unless you run it through `vercel dev` (or deploy to Vercel,
+> where `vercel.json`'s rewrites wire `/api/*` up correctly).
+
+### Dynamic sources vs. config-file sources
+
+`src/config/sources.js` still holds the original three sources (`gw-sdlc-accelerator`,
+`ams-estimator-opportunities`, and any SharePoint links) — edit that file and redeploy to change
+them. Anything added through the admin UI (or the API directly) is **persisted separately**, in
+a `rag_sources` table in this service's own Neon project, and merged in automatically by
+`npm run ingest` / `POST /api/ingest`. Connection strings and tokens are written to that table
+but never returned by `GET /api/sources` — only `id`, `type`, `label`, and `created_at` are.
+
+A dynamically-added Postgres source is read generically (`SELECT * FROM "<table>" LIMIT 500`,
+every column serialized as `column: value`) since its schema isn't known ahead of time — unlike
+`ams-estimator-opportunities`, which has a hand-written formatter for its specific JSONB shape.
+
+### API (all admin-protected via `x-admin-key`, except `/api/query`)
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/sources` | List dynamic sources (secrets omitted) |
+| `POST /api/sources` | Add a source: `{ type: "github", label, owner, repo, ref?, token? }` or `{ type: "postgres", label, connectionString, table }` |
+| `DELETE /api/sources?id=` | Remove a dynamic source |
+| `POST /api/upload` | Multipart file upload (field name `files`, multiple allowed); extracted text is stored as a `file`-type source |
+| `POST /api/ingest` | Runs ingestion over every config-file source **and** every persisted dynamic source; returns per-source `results` + a `log` |
 
 ## Ingest a source
 
@@ -108,13 +152,16 @@ Sources are declared in `src/config/sources.js`. Currently wired up:
   .json .yml .yaml` directly and from `.docx` / `.pdf` via `mammoth` / `pdf-parse`. Other formats
   (`.pptx`, `.xlsx`, images, etc.) are skipped, not fatal to the run. Files over 5MB are skipped.
 
+Plus whatever's been added dynamically through the admin UI / API (see above) — GitHub repos,
+other databases, or uploaded files.
+
 ```bash
 npm run ingest
 ```
 
-This loads all configured sources, chunks them (`RecursiveCharacterTextSplitter`), embeds with
-Voyage, and upserts into the `gw_rag_documents` table in this service's own Neon project
-(created automatically on first run).
+This loads all config-file **and** dynamic sources, chunks them (`RecursiveCharacterTextSplitter`),
+embeds with Voyage, and upserts into the `gw_rag_documents` table in this service's own Neon
+project (created automatically on first run). `POST /api/ingest` does the same over HTTP.
 
 ## Query
 
@@ -132,9 +179,12 @@ Deploy with `vercel` the same way as the other accelerators in this practice.
 
 ## Roadmap
 
-- All three planned source types (GitHub, Postgres, SharePoint) are now wired up. Remaining work
-  is mostly operational: scheduling re-ingestion (cron / webhook-triggered) instead of manual
-  `npm run ingest`, and adding `.pptx` / `.xlsx` extraction to the SharePoint loader if needed.
+- All three planned source types (GitHub, Postgres, SharePoint) are wired up, plus dynamic
+  GitHub/Postgres/file sources via the admin UI. Remaining work is mostly operational: scheduling
+  re-ingestion (cron / webhook-triggered) instead of a manual click/CLI run, adding `.pptx` /
+  `.xlsx` extraction, and a dynamic SharePoint-link form (currently config-file only).
+- The admin UI has no per-source-type role separation — anyone with `ADMIN_API_KEY` can add or
+  remove any source. Fine for a small team; revisit if this grows beyond that.
 
 ## Known issue
 

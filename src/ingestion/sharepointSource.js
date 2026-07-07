@@ -1,5 +1,6 @@
+import { extractTextFromBuffer } from "./extractText.js";
+
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
-const TEXT_EXTENSIONS = [".md", ".txt", ".csv", ".json", ".yml", ".yaml"];
 const MAX_FILE_BYTES = 5_000_000;
 
 // Client-credentials (app-only) auth against Azure AD — requires an app registration
@@ -75,37 +76,11 @@ async function listFilesRecursive(siteId, folderPath, token) {
   return files;
 }
 
-function extOf(name) {
-  const i = name.lastIndexOf(".");
-  return i === -1 ? "" : name.slice(i).toLowerCase();
-}
-
 async function extractText(siteId, item, token) {
-  const ext = extOf(item.name);
   if (item.size && item.size > MAX_FILE_BYTES) return null;
-
-  if (TEXT_EXTENSIONS.includes(ext)) {
-    const res = await graphFetch(`/sites/${siteId}/drive/items/${item.id}/content`, token);
-    return Buffer.from(await res.arrayBuffer()).toString("utf-8");
-  }
-
-  if (ext === ".docx") {
-    const res = await graphFetch(`/sites/${siteId}/drive/items/${item.id}/content`, token);
-    const buffer = Buffer.from(await res.arrayBuffer());
-    const mammoth = (await import("mammoth")).default;
-    const { value } = await mammoth.extractRawText({ buffer });
-    return value;
-  }
-
-  if (ext === ".pdf") {
-    const res = await graphFetch(`/sites/${siteId}/drive/items/${item.id}/content`, token);
-    const buffer = Buffer.from(await res.arrayBuffer());
-    const pdfParse = (await import("pdf-parse")).default;
-    const { text } = await pdfParse(buffer);
-    return text;
-  }
-
-  return null; // unsupported format (e.g. .pptx, .xlsx) — skipped, not fatal
+  const res = await graphFetch(`/sites/${siteId}/drive/items/${item.id}/content`, token);
+  const buffer = Buffer.from(await res.arrayBuffer());
+  return extractTextFromBuffer(item.name, buffer); // null for unsupported formats, not fatal
 }
 
 // One entry per SharePoint link — see src/config/sources.js for how multiple

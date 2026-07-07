@@ -5,9 +5,9 @@ const EXCLUDED_PATH_SEGMENTS = ["node_modules/", "package-lock.json", "dist/", "
 const MAX_FILE_BYTES = 200_000;
 
 // Loads text files from a GitHub repo at a given ref via the REST API (no local clone required).
-// Requires GITHUB_TOKEN with read access to the repo.
-export async function loadGithubRepoDocuments({ owner, repo, ref = "main" }) {
-  const octokit = new Octokit({ auth: process.env.GITHUB_TOKEN });
+// Uses `token` if given (per-source override for repos GITHUB_TOKEN can't see), else GITHUB_TOKEN.
+export async function loadGithubRepoDocuments({ owner, repo, ref = "main", token }) {
+  const octokit = new Octokit({ auth: token || process.env.GITHUB_TOKEN });
 
   const { data: refData } = await octokit.git.getRef({ owner, repo, ref: `heads/${ref}` });
   const commitSha = refData.object.sha;
