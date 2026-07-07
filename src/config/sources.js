@@ -20,6 +20,11 @@ export const SOURCES = [
     table: "opportunities",
   },
 
-  // SharePoint source via Microsoft Graph — not wired up yet.
-  // { type: "sharepoint", id: "ntt-gw-practice-site", siteUrl: process.env.SHAREPOINT_SITE_URL },
+  // SharePoint links via Microsoft Graph (app-only auth — see .env.example for the
+  // SHAREPOINT_TENANT_ID / CLIENT_ID / CLIENT_SECRET this shares across all entries below).
+  // Add one entry per site/folder link you want indexed; folderPath is optional and
+  // defaults to the document library root.
+  //
+  // { type: "sharepoint", id: "ntt-gw-practice-docs", siteUrl: "https://<tenant>.sharepoint.com/sites/<site-name>", folderPath: "/Shared Documents" },
+  // { type: "sharepoint", id: "ntt-gw-runbooks", siteUrl: "https://<tenant>.sharepoint.com/sites/<other-site>", folderPath: "/Shared Documents/Runbooks" },
 ];

@@ -26,9 +26,10 @@ GitHub repos       ──┐                             ┌──► Neon Postg
  (gw-sdlc-             │                             │     + pgvector          (retriever +
   accelerator)          ├──► chunk (LangChain) ──► embed  extension           ChatAnthropic,
 Postgres opportunities  │      RecursiveCharacter        (Voyage AI)          citing sources)
- (ams-estimator Neon) ──┘      TextSplitter)
-SharePoint docs ──────┘
- (not wired yet)
+ (ams-estimator Neon) ──┤      TextSplitter)
+SharePoint site/folder ─┘
+ links (Graph API,
+  docx/pdf/text)
 ```
 
 - **Embeddings:** [Voyage AI](https://voyageai.com) — Anthropic's recommended embedding partner;
@@ -46,6 +47,7 @@ SharePoint docs ──────┘
 | Ingestion / RAG | LangChain.js v1 (`@langchain/core`, `@langchain/anthropic`, `@langchain/community`, `@langchain/textsplitters`) |
 | GitHub source loader | GitHub REST API via `@octokit/rest` (no local clone needed) |
 | Postgres source loader | `pg`, direct read from ams-estimator's Neon `opportunities` table |
+| SharePoint source loader | Microsoft Graph REST API (app-only auth) + `mammoth` (docx) / `pdf-parse` (pdf) |
 | Embeddings | Voyage AI |
 | Vector store | Neon Postgres + `pgvector` |
 | Serving | Vercel Serverless Function (`api/query.js`) |
@@ -68,6 +70,20 @@ Fill in `.env`:
 | `DATABASE_URL` | This service's own Neon Postgres connection string (pgvector-enabled) |
 | `GITHUB_TOKEN` | Read access to source repos being ingested |
 | `AMS_ESTIMATOR_DATABASE_URL` | ams-estimator's Neon connection string (read-only access to `opportunities` is enough) |
+| `SHAREPOINT_TENANT_ID` / `SHAREPOINT_CLIENT_ID` / `SHAREPOINT_CLIENT_SECRET` | Azure AD app-registration credentials, shared across every SharePoint link |
+
+### SharePoint app registration (one-time)
+
+1. Azure Portal → **App registrations** → New registration (any name, e.g. `gw-rag-service`).
+2. **API permissions** → Add → Microsoft Graph → **Application permissions** → `Sites.Read.All` →
+   grant admin consent.
+3. **Certificates & secrets** → New client secret → copy the value into
+   `SHAREPOINT_CLIENT_SECRET`.
+4. Copy the app's **Application (client) ID** and your **Directory (tenant) ID** into
+   `SHAREPOINT_CLIENT_ID` / `SHAREPOINT_TENANT_ID`.
+
+No per-site permission grant is needed beyond this — `Sites.Read.All` covers every site the app
+is pointed at via `siteUrl`.
 
 ## Ingest a source
 
@@ -82,6 +98,15 @@ Sources are declared in `src/config/sources.js`. Currently wired up:
   storage only), so `ams-estimator`'s Neon project is the real source of truth for saved
   engagements. This loader does **not** recompute derived figures like TCV that the frontend
   calculates client-side — it serializes the saved payload as-is.
+- **SharePoint links** (one or more) — add an entry per site/folder link you want indexed:
+  ```js
+  { type: "sharepoint", id: "ntt-gw-practice-docs",
+    siteUrl: "https://<tenant>.sharepoint.com/sites/<site-name>",
+    folderPath: "/Shared Documents" }, // optional, defaults to the document library root
+  ```
+  Recurses the folder, downloads each file via Graph, and extracts text from `.md .txt .csv
+  .json .yml .yaml` directly and from `.docx` / `.pdf` via `mammoth` / `pdf-parse`. Other formats
+  (`.pptx`, `.xlsx`, images, etc.) are skipped, not fatal to the run. Files over 5MB are skipped.
 
 ```bash
 npm run ingest
@@ -105,13 +130,11 @@ Deploy with `vercel` the same way as the other accelerators in this practice.
 
 ---
 
-## Roadmap — additional sources
+## Roadmap
 
-Stubbed in `src/config/sources.js`, not implemented yet:
-
-- **SharePoint** — via Microsoft Graph API (requires an Azure AD app registration with
-  `Sites.Read.All`); thinner support in LangChain.js than in Python LangChain, so this may end up
-  as a small separate ingestion worker feeding the same Neon/pgvector store.
+- All three planned source types (GitHub, Postgres, SharePoint) are now wired up. Remaining work
+  is mostly operational: scheduling re-ingestion (cron / webhook-triggered) instead of manual
+  `npm run ingest`, and adding `.pptx` / `.xlsx` extraction to the SharePoint loader if needed.
 
 ## Known issue
 
