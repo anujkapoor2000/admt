@@ -20,31 +20,32 @@ front of Claude so answers are grounded in real internal context, with citations
 ## Architecture
 
 ```
-Sources                  Ingestion                     Storage              Serving
-────────                 ─────────                     ───────              ───────
-GitHub repos     ──┐                             ┌──► Neon Postgres   ──►  /api/query
- (gw-sdlc-          │                             │     + pgvector          (LangChain
-  accelerator)       ├──► chunk (LangChain) ──► embed  extension           retrieval chain
-Postgres data   ──┐  │     (RecursiveCharacter        (Voyage AI)          + ChatAnthropic)
- (not wired yet)   │  │      TextSplitter)
-SharePoint docs ──┘  ┘
+Sources                    Ingestion                     Storage              Serving
+────────                   ─────────                     ───────              ───────
+GitHub repos       ──┐                             ┌──► Neon Postgres   ──►  /api/query
+ (gw-sdlc-             │                             │     + pgvector          (retriever +
+  accelerator)          ├──► chunk (LangChain) ──► embed  extension           ChatAnthropic,
+Postgres opportunities  │      RecursiveCharacter        (Voyage AI)          citing sources)
+ (ams-estimator Neon) ──┘      TextSplitter)
+SharePoint docs ──────┘
  (not wired yet)
 ```
 
 - **Embeddings:** [Voyage AI](https://voyageai.com) — Anthropic's recommended embedding partner;
   Claude itself has no embeddings endpoint.
-- **Vector store:** Neon Postgres with the `pgvector` extension (same Neon project family already
-  used by `ams-estimator` / `ams-estimator-db`).
+- **Vector store:** Neon Postgres with the `pgvector` extension — this service's own Neon project
+  (`DATABASE_URL`), separate from `ams-estimator`'s Neon project it reads from.
 - **Generation:** Claude via `@langchain/anthropic`.
-- **Retrieval:** LangChain.js `createRetrievalChain` (stuff-documents chain over the top-k
-  matches).
+- **Retrieval:** vector store retriever (`asRetriever`) + Claude, composed directly rather than
+  through LangChain's legacy `chains/*` helpers, which were removed in LangChain.js v1.
 
 ## Stack
 
 | Layer | Technology |
 |-------|-----------|
-| Ingestion / RAG | LangChain.js (`langchain`, `@langchain/anthropic`, `@langchain/community`) |
-| Source loader | GitHub REST API via `@octokit/rest` (no local clone needed) |
+| Ingestion / RAG | LangChain.js v1 (`@langchain/core`, `@langchain/anthropic`, `@langchain/community`, `@langchain/textsplitters`) |
+| GitHub source loader | GitHub REST API via `@octokit/rest` (no local clone needed) |
+| Postgres source loader | `pg`, direct read from ams-estimator's Neon `opportunities` table |
 | Embeddings | Voyage AI |
 | Vector store | Neon Postgres + `pgvector` |
 | Serving | Vercel Serverless Function (`api/query.js`) |
@@ -64,8 +65,9 @@ Fill in `.env`:
 |-----|---------|
 | `ANTHROPIC_API_KEY` | Claude generation calls |
 | `VOYAGE_API_KEY` | Embedding calls |
-| `DATABASE_URL` | Neon Postgres connection string (pgvector-enabled) |
+| `DATABASE_URL` | This service's own Neon Postgres connection string (pgvector-enabled) |
 | `GITHUB_TOKEN` | Read access to source repos being ingested |
+| `AMS_ESTIMATOR_DATABASE_URL` | ams-estimator's Neon connection string (read-only access to `opportunities` is enough) |
 
 ## Ingest a source
 
@@ -73,14 +75,21 @@ Sources are declared in `src/config/sources.js`. Currently wired up:
 
 - **`gw-sdlc-accelerator`** (GitHub) — pulled via the GitHub REST API at ingest time using
   `GITHUB_TOKEN`, so this service does not need direct MCP/session access to that repo.
+- **`ams-estimator-opportunities`** (Postgres) — reads every row of ams-estimator's `opportunities`
+  table directly (client, scope, team mix, SLA, active AI accelerators — see
+  `src/ingestion/postgresSource.js` for the exact fields pulled from the JSONB `payload` column).
+  Note `ams-estimator-db` has no database of its own (browser localStorage / Claude artifact
+  storage only), so `ams-estimator`'s Neon project is the real source of truth for saved
+  engagements. This loader does **not** recompute derived figures like TCV that the frontend
+  calculates client-side — it serializes the saved payload as-is.
 
 ```bash
 npm run ingest
 ```
 
-This loads matching files (`.js .ts .gs .md .json .yml` etc., skipping `node_modules`/build
-output), chunks them, embeds them with Voyage, and upserts into the `gw_rag_documents` table in
-Neon (created automatically on first run).
+This loads all configured sources, chunks them (`RecursiveCharacterTextSplitter`), embeds with
+Voyage, and upserts into the `gw_rag_documents` table in this service's own Neon project
+(created automatically on first run).
 
 ## Query
 
@@ -100,7 +109,6 @@ Deploy with `vercel` the same way as the other accelerators in this practice.
 
 Stubbed in `src/config/sources.js`, not implemented yet:
 
-- **Postgres** (`ams-estimator-db` engagements table) — direct SQL read + row-level chunking.
 - **SharePoint** — via Microsoft Graph API (requires an Azure AD app registration with
   `Sites.Read.All`); thinner support in LangChain.js than in Python LangChain, so this may end up
   as a small separate ingestion worker feeding the same Neon/pgvector store.

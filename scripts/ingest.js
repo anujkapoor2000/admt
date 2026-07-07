@@ -1,25 +1,28 @@
 import "dotenv/config";
 import { SOURCES } from "../src/config/sources.js";
 import { loadGithubRepoDocuments } from "../src/ingestion/githubSource.js";
+import { loadPostgresDocuments } from "../src/ingestion/postgresSource.js";
 import { chunkDocuments } from "../src/ingestion/chunk.js";
 import { getVectorStore } from "../src/ingestion/vectorStore.js";
 
-async function ingestGithubSource(source) {
-  console.log(`[ingest] Loading ${source.owner}/${source.repo}@${source.ref}...`);
-  const documents = await loadGithubRepoDocuments(source);
-  console.log(`[ingest] Loaded ${documents.length} files. Chunking...`);
+async function ingestDocuments(id, documents) {
+  console.log(`[ingest] Loaded ${documents.length} document(s) for ${id}. Chunking...`);
   const chunks = await chunkDocuments(documents);
   console.log(`[ingest] ${chunks.length} chunks. Embedding + storing in Neon...`);
 
   const vectorStore = await getVectorStore();
   await vectorStore.addDocuments(chunks);
-  console.log(`[ingest] Done: ${source.id}`);
+  console.log(`[ingest] Done: ${id}`);
 }
 
 async function main() {
   for (const source of SOURCES) {
     if (source.type === "github") {
-      await ingestGithubSource(source);
+      console.log(`[ingest] Loading ${source.owner}/${source.repo}@${source.ref}...`);
+      await ingestDocuments(source.id, await loadGithubRepoDocuments(source));
+    } else if (source.type === "postgres") {
+      console.log(`[ingest] Loading table '${source.table}' via ${source.connectionEnvVar}...`);
+      await ingestDocuments(source.id, await loadPostgresDocuments(source));
     } else {
       console.log(`[ingest] Skipping ${source.id} — '${source.type}' source not wired up yet`);
     }
