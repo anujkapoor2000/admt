@@ -6,6 +6,8 @@ import {
   listSources,
   addGithubSource,
   addPostgresSource,
+  addSharePointSource,
+  addServiceNowSource,
   removeSource,
   uploadFiles,
   runIngest,
@@ -27,6 +29,8 @@ export default function App() {
 
   const [githubForm, setGithubForm] = useState({ label: "", owner: "", repo: "", ref: "main", token: "" });
   const [dbForm, setDbForm] = useState({ label: "", connectionString: "", table: "" });
+  const [spForm, setSpForm] = useState({ label: "", siteUrl: "", folderPath: "" });
+  const [snForm, setSnForm] = useState({ label: "", instanceUrl: "", username: "", password: "" });
   const [formStatus, setFormStatus] = useState("");
 
   const [files, setFiles] = useState(null);
@@ -93,6 +97,32 @@ export default function App() {
     try {
       await addPostgresSource(dbForm);
       setDbForm({ label: "", connectionString: "", table: "" });
+      setFormStatus("Added.");
+      await refreshSources();
+    } catch (err) {
+      setFormStatus(`Error: ${err.message}`);
+    }
+  }
+
+  async function handleAddSharePoint(e) {
+    e.preventDefault();
+    setFormStatus("Adding...");
+    try {
+      await addSharePointSource(spForm);
+      setSpForm({ label: "", siteUrl: "", folderPath: "" });
+      setFormStatus("Added.");
+      await refreshSources();
+    } catch (err) {
+      setFormStatus(`Error: ${err.message}`);
+    }
+  }
+
+  async function handleAddServiceNow(e) {
+    e.preventDefault();
+    setFormStatus("Adding...");
+    try {
+      await addServiceNowSource(snForm);
+      setSnForm({ label: "", instanceUrl: "", username: "", password: "" });
       setFormStatus("Added.");
       await refreshSources();
     } catch (err) {
@@ -239,6 +269,44 @@ export default function App() {
         </form>
       </section>
 
+      <section className="card">
+        <h2>Add a SharePoint link</h2>
+        <p className="muted">
+          Shares the SHAREPOINT_TENANT_ID/CLIENT_ID/CLIENT_SECRET app registration configured on
+          the server. No app registration yet? Add the link anyway — ingestion will use demo
+          Guidewire documents in its place until real credentials are configured.
+        </p>
+        <form className="grid" onSubmit={handleAddSharePoint}>
+          <input placeholder="Label" required value={spForm.label}
+            onChange={(e) => setSpForm({ ...spForm, label: e.target.value })} />
+          <input placeholder="Site URL (https://tenant.sharepoint.com/sites/...)" required
+            value={spForm.siteUrl} onChange={(e) => setSpForm({ ...spForm, siteUrl: e.target.value })} />
+          <input placeholder="Folder path (optional, e.g. /Shared Documents)" value={spForm.folderPath}
+            onChange={(e) => setSpForm({ ...spForm, folderPath: e.target.value })} />
+          <button type="submit">Add SharePoint link</button>
+        </form>
+      </section>
+
+      <section className="card">
+        <h2>Add a ServiceNow instance</h2>
+        <p className="muted">
+          Reads resolved/closed incidents via the Table API. No instance yet? Add it with just a
+          label — ingestion will use demo Guidewire AMS incidents in its place until real
+          credentials are configured.
+        </p>
+        <form className="grid" onSubmit={handleAddServiceNow}>
+          <input placeholder="Label" required value={snForm.label}
+            onChange={(e) => setSnForm({ ...snForm, label: e.target.value })} />
+          <input placeholder="Instance URL (https://yourinstance.service-now.com) — optional"
+            value={snForm.instanceUrl} onChange={(e) => setSnForm({ ...snForm, instanceUrl: e.target.value })} />
+          <input placeholder="Username — optional" value={snForm.username}
+            onChange={(e) => setSnForm({ ...snForm, username: e.target.value })} />
+          <input type="password" placeholder="Password — optional" value={snForm.password}
+            onChange={(e) => setSnForm({ ...snForm, password: e.target.value })} />
+          <button type="submit">Add ServiceNow instance</button>
+        </form>
+      </section>
+
       {formStatus && <p className="status">{formStatus}</p>}
 
       <section className="card">
@@ -290,7 +358,9 @@ export default function App() {
               <details>
                 <summary>{answer.sources.length} source(s)</summary>
                 <ul>
-                  {answer.sources.map((s, i) => <li key={i}>{s.source}</li>)}
+                  {answer.sources.map((s, i) => (
+                    <li key={i}>{s.source}{s.demo && <span className="tag"> demo data</span>}</li>
+                  ))}
                 </ul>
               </details>
             )}

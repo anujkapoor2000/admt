@@ -47,6 +47,24 @@ export default async function handler(req, res) {
           return res.status(400).json({ error: "connectionString and table are required for a postgres source" });
         }
         await addSource({ id, type, label, config: { table }, secret: { connectionString } });
+      } else if (type === "sharepoint") {
+        const { siteUrl, folderPath } = body;
+        if (!siteUrl) {
+          return res.status(400).json({ error: "siteUrl is required for a sharepoint source" });
+        }
+        await addSource({ id, type, label, config: { siteUrl, folderPath: folderPath || "" } });
+      } else if (type === "servicenow") {
+        // instanceUrl/username/password are all optional — if omitted, ingestion falls
+        // back to demo incidents (see src/ingestion/servicenowSource.js) so this source
+        // can be added and demoed before a real ServiceNow connection exists.
+        const { instanceUrl, username, password, query } = body;
+        await addSource({
+          id,
+          type,
+          label,
+          config: { instanceUrl: instanceUrl || null, query: query || null },
+          secret: username || password ? { username, password } : null,
+        });
       } else {
         return res.status(400).json({ error: `Unsupported source type: ${type}` });
       }

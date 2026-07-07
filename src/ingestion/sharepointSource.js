@@ -1,7 +1,16 @@
 import { extractTextFromBuffer } from "./extractText.js";
+import { demoSharePointDocuments } from "./demoData.js";
 
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 const MAX_FILE_BYTES = 5_000_000;
+
+function hasGraphCredentials() {
+  return Boolean(
+    process.env.SHAREPOINT_TENANT_ID &&
+      process.env.SHAREPOINT_CLIENT_ID &&
+      process.env.SHAREPOINT_CLIENT_SECRET
+  );
+}
 
 // Client-credentials (app-only) auth against Azure AD — requires an app registration
 // granted the Graph "Sites.Read.All" application permission with admin consent.
@@ -83,9 +92,15 @@ async function extractText(siteId, item, token) {
   return extractTextFromBuffer(item.name, buffer); // null for unsupported formats, not fatal
 }
 
-// One entry per SharePoint link — see src/config/sources.js for how multiple
-// site/folder links are configured.
-export async function loadSharePointDocuments({ siteUrl, folderPath = "" }) {
+// One entry per SharePoint link — see src/config/sources.js for config-file links, or the
+// admin UI for dynamically-added ones. Falls back to demo documents when no Azure AD app
+// registration is configured, so a link can be added and demoed before real access exists.
+export async function loadSharePointDocuments({ siteUrl, folderPath = "", label }) {
+  if (!hasGraphCredentials()) {
+    console.warn(`[sharepoint] No Azure AD credentials configured for '${label || siteUrl}' — using demo documents`);
+    return demoSharePointDocuments({ siteUrl, label });
+  }
+
   const token = await getGraphToken();
   const siteId = await resolveSiteId(siteUrl, token);
   const files = await listFilesRecursive(siteId, folderPath, token);

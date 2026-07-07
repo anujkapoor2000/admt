@@ -3,6 +3,7 @@ import { loadGithubRepoDocuments } from "./githubSource.js";
 import { loadPostgresDocuments } from "./postgresSource.js";
 import { loadSharePointDocuments } from "./sharepointSource.js";
 import { loadGenericPostgresDocuments } from "./genericPostgresSource.js";
+import { loadServiceNowDocuments } from "./servicenowSource.js";
 import { chunkDocuments } from "./chunk.js";
 import { getVectorStore } from "./vectorStore.js";
 import { getAllSourcesWithSecrets } from "../sources/store.js";
@@ -68,6 +69,31 @@ export async function runIngestAll({ log = () => {} } = {}) {
             loadGenericPostgresDocuments({
               connectionString: source.secret?.connectionString,
               table: source.config.table,
+              label: source.label,
+            }),
+          log
+        )
+      );
+    } else if (source.type === "sharepoint") {
+      log(`Loading ${source.config.siteUrl}${source.config.folderPath || ""} (${source.label})...`);
+      results.push(
+        await runOne(
+          source.id,
+          () => loadSharePointDocuments({ ...source.config, label: source.label }),
+          log
+        )
+      );
+    } else if (source.type === "servicenow") {
+      log(`Loading resolved incidents from '${source.label}'...`);
+      results.push(
+        await runOne(
+          source.id,
+          () =>
+            loadServiceNowDocuments({
+              instanceUrl: source.config.instanceUrl,
+              query: source.config.query,
+              username: source.secret?.username,
+              password: source.secret?.password,
               label: source.label,
             }),
           log

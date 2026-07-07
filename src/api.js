@@ -36,6 +36,10 @@ export const addGithubSource = (payload) =>
   request("/api/sources", { method: "POST", body: { type: "github", ...payload } });
 export const addPostgresSource = (payload) =>
   request("/api/sources", { method: "POST", body: { type: "postgres", ...payload } });
+export const addSharePointSource = (payload) =>
+  request("/api/sources", { method: "POST", body: { type: "sharepoint", ...payload } });
+export const addServiceNowSource = (payload) =>
+  request("/api/sources", { method: "POST", body: { type: "servicenow", ...payload } });
 export const removeSource = (id) => request(`/api/sources?id=${encodeURIComponent(id)}`, { method: "DELETE" });
 export const uploadFiles = (formData) => request("/api/upload", { method: "POST", body: formData, isForm: true });
 export const runIngest = () => request("/api/ingest", { method: "POST" });

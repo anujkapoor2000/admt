@@ -4,9 +4,11 @@
 
 Retrieval-augmented generation service for the Guidewire AMS accelerators. Answers questions
 grounded in the team's own internal data — source code repositories, project databases, uploaded
-files, and SharePoint documentation — instead of relying on the model's general pretrained
-knowledge. Ships with a small admin UI for adding new repos/databases/files at runtime, without
-editing code.
+files, SharePoint documentation, and resolved ServiceNow incidents — instead of relying on the
+model's general pretrained knowledge. Ships with a small admin UI for adding new
+repos/databases/SharePoint links/ServiceNow instances/files at runtime, without editing code.
+Sources without a live connection yet fall back to demo content so the whole pipeline can be
+shown end-to-end before real credentials exist.
 
 ---
 
@@ -50,6 +52,7 @@ SharePoint site/folder ─┘
 | GitHub source loader | GitHub REST API via `@octokit/rest` (no local clone needed) |
 | Postgres source loader | `pg`, direct read from ams-estimator's Neon `opportunities` table |
 | SharePoint source loader | Microsoft Graph REST API (app-only auth) + `mammoth` (docx) / `pdf-parse` (pdf) |
+| ServiceNow source loader | Table API (`/api/now/table/incident`, Basic Auth) — resolved/closed incidents |
 | File upload handling | `formidable` (multipart) + shared `extractText.js` (text/docx/pdf) |
 | Dynamic source persistence | `rag_sources` table in this service's own Neon project |
 | Embeddings | Voyage AI |
@@ -119,12 +122,29 @@ A dynamically-added Postgres source is read generically (`SELECT * FROM "<table>
 every column serialized as `column: value`) since its schema isn't known ahead of time — unlike
 `ams-estimator-opportunities`, which has a hand-written formatter for its specific JSONB shape.
 
+### Demo data fallback
+
+SharePoint and ServiceNow sources can be added through the admin UI with **no real connection
+at all** — a SharePoint link with no `SHAREPOINT_TENANT_ID/CLIENT_ID/CLIENT_SECRET` configured
+on the server, or a ServiceNow instance added with just a label and nothing else. In both cases,
+ingestion doesn't fail: it substitutes a small set of synthetic documents (five fake Guidewire
+docs — PolicyCenter config guide, ClaimCenter FNOL runbook, etc. — and six fake resolved
+incidents) so the full pipeline and admin UI can be demoed before real access exists. See
+`src/ingestion/demoData.js` for the content.
+
+This only triggers when the required config is **absent** — a source with real but broken
+credentials still fails loudly rather than silently masking the error with demo content.
+Every demo document is tagged `demo: true` in its metadata, `source` is prefixed `demo:`, and
+its `pageContent` opens with `[DEMO DATA — ...]`; the admin UI's "Ask a question" panel renders
+a **demo data** badge next to any citation sourced from it, so a demo answer is never mistaken
+for one grounded in real data. Swap in real credentials and re-ingest to replace it.
+
 ### API (all admin-protected via `x-admin-key`, except `/api/query`)
 
 | Endpoint | Purpose |
 |----------|---------|
 | `GET /api/sources` | List dynamic sources (secrets omitted) |
-| `POST /api/sources` | Add a source: `{ type: "github", label, owner, repo, ref?, token? }` or `{ type: "postgres", label, connectionString, table }` |
+| `POST /api/sources` | Add a source. `{ type: "github", label, owner, repo, ref?, token? }` · `{ type: "postgres", label, connectionString, table }` · `{ type: "sharepoint", label, siteUrl, folderPath? }` · `{ type: "servicenow", label, instanceUrl?, username?, password?, query? }` (servicenow fields are all optional — omit them all to get demo incidents) |
 | `DELETE /api/sources?id=` | Remove a dynamic source |
 | `POST /api/upload` | Multipart file upload (field name `files`, multiple allowed); extracted text is stored as a `file`-type source |
 | `POST /api/ingest` | Runs ingestion over every config-file source **and** every persisted dynamic source; returns per-source `results` + a `log` |
@@ -179,10 +199,14 @@ Deploy with `vercel` the same way as the other accelerators in this practice.
 
 ## Roadmap
 
-- All three planned source types (GitHub, Postgres, SharePoint) are wired up, plus dynamic
-  GitHub/Postgres/file sources via the admin UI. Remaining work is mostly operational: scheduling
-  re-ingestion (cron / webhook-triggered) instead of a manual click/CLI run, adding `.pptx` /
-  `.xlsx` extraction, and a dynamic SharePoint-link form (currently config-file only).
+- All five source types (GitHub, Postgres, SharePoint, ServiceNow, file upload) are wired up,
+  addable dynamically through the admin UI, each falling back to demo content where that makes
+  sense (SharePoint, ServiceNow) rather than requiring real access up front. Remaining work is
+  mostly operational: scheduling re-ingestion (cron / webhook-triggered) instead of a manual
+  click/CLI run, and adding `.pptx` / `.xlsx` extraction to the SharePoint/upload loaders.
+- ServiceNow only reads incidents (`sysparm_query=state=6^ORstate=7`, i.e. Resolved/Closed) — no
+  support yet for other tables (problems, changes) or a custom query field in the UI (the loader
+  accepts one, just not exposed as a form field).
 - The admin UI has no per-source-type role separation — anyone with `ADMIN_API_KEY` can add or
   remove any source. Fine for a small team; revisit if this grows beyond that.
 

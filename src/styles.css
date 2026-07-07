@@ -112,6 +112,17 @@ th, td {
 .error { color: var(--accent); font-size: 0.85rem; margin-top: 0.5rem; }
 .status { color: var(--muted); font-size: 0.85rem; margin: -0.5rem 0 1rem; }
 
+.tag {
+  display: inline-block;
+  background: #FFF3E0;
+  color: #B45309;
+  border-radius: 4px;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-left: 0.4rem;
+}
+
 .log {
   background: #0F1626;
   color: #B9C6E0;
