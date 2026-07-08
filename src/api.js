@@ -27,7 +27,10 @@ async function request(path, { method = "GET", body, isForm = false } = {}) {
     throw new Error(`Unexpected response (${res.status}) — not JSON`);
   }
 
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const message = data.hint ? `${data.error} ${data.hint}` : data.error || `Request failed (${res.status})`;
+    throw new Error(message);
+  }
   return data;
 }
 

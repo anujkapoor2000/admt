@@ -195,6 +195,22 @@ Response includes `answer` plus `sources` (file paths / metadata for every chunk
 
 Deploy with `vercel` the same way as the other accelerators in this practice.
 
+### Vercel environment variables
+
+Copy every variable from `.env.example` into the Vercel project under **Settings →
+Environment Variables**. Enable them for **Production** (and Preview if you use preview
+deploys).
+
+`ADMIN_API_KEY` is required for the admin UI login. Without it, unlocking the UI returns
+`ADMIN_API_KEY not configured on server`. Generate a strong secret, for example:
+
+```bash
+openssl rand -hex 32
+```
+
+Paste that value into Vercel as `ADMIN_API_KEY`, redeploy, then enter the **same** value on
+the admin login screen.
+
 ---
 
 ## Roadmap
