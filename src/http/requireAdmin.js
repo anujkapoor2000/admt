@@ -4,7 +4,11 @@
 export function requireAdmin(req, res) {
   const configured = process.env.ADMIN_API_KEY;
   if (!configured) {
-    res.status(500).json({ error: "ADMIN_API_KEY not configured on server" });
+    res.status(500).json({
+      error: "ADMIN_API_KEY not configured on server",
+      hint:
+        "Set ADMIN_API_KEY in your server environment (Vercel: Project → Settings → Environment Variables), redeploy, then enter the same value here.",
+    });
     return false;
   }
 
